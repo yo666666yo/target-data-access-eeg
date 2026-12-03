@@ -83,6 +83,7 @@ from experiments.schema import (  # noqa: E402
     normalization_fit_scope,
     evaluation_unit,
     SPLIT_LEVELS,
+    TARGET_LABEL_MODES,
     test_subject_used_for_normalization,
     test_subject_used_for_training,
     protocol_id,
@@ -104,6 +105,46 @@ from experiments.schema import (  # noqa: E402
 # whatever the cohort size happens to imply, and the contrast is a dose-response
 # to that share rather than to target supervision.
 TARGET_SAMPLE_WEIGHT = 0.10
+
+# The label nn.CrossEntropyLoss skips by default.  Under the masked label
+# control the available trials carry it in place of their class, so they are
+# drawn, batched and normalized exactly as under SUP but add nothing to the
+# loss.  Every criterion this runner builds is a plain CrossEntropyLoss, which
+# honours it.
+IGNORE_INDEX = -100
+
+# Variants whose loss reads the main labels beyond a cross-entropy (the
+# supervised-contrastive head of 'metric') would treat IGNORE_INDEX as a class.
+_LABEL_READING_AUX_VARIANTS = frozenset({'metric'})
+
+
+def _target_training_labels(y_avail_enc, target_label_mode):
+    """Labels the training set carries for the held-out subject's trials.
+
+    ``supervised`` keeps their classes (the SUP arm).  ``masked`` replaces every
+    one with IGNORE_INDEX, so the trials are still drawn at the declared share
+    and still pass through the network, but their loss is zero.
+    """
+
+    y_avail_enc = np.asarray(y_avail_enc)
+    if target_label_mode == 'supervised':
+        return y_avail_enc
+    if target_label_mode == 'masked':
+        return np.full_like(y_avail_enc, IGNORE_INDEX)
+    raise ValueError(f"unknown target label mode {target_label_mode!r}; "
+                     f"expected one of {TARGET_LABEL_MODES}")
+
+
+def _class_weight_labels(task_y):
+    """The labels class-balanced weights may be computed from.
+
+    Masked trials are dropped, so the masked arm balances its loss over the
+    source classes it actually trains on, and reads no target label even as a
+    count.  With nothing masked this returns its input unchanged.
+    """
+
+    task_y = np.asarray(task_y)
+    return task_y[task_y != IGNORE_INDEX]
 
 
 # ─── Reproducibility ──────────────────────────────────────────────────────────
@@ -913,7 +954,19 @@ def run(args):
             'a target-supervised condition with zero target sampling weight '
             'would train on source data alone; declare a positive weight'
         )
-    protocol = protocol_id_v4(align, target_supervised, normalization, legacy_loso)
+    target_label_mode = getattr(args, 'target_label_mode', 'supervised') or 'supervised'
+    if target_label_mode != 'supervised' and not target_supervised:
+        raise ValueError(
+            '--target_label_mode applies to the target trials in training, '
+            'so it needs --target_supervised'
+        )
+    if target_label_mode == 'masked' and args.variant in _LABEL_READING_AUX_VARIANTS:
+        raise ValueError(
+            f'--target_label_mode masked is not defined for --variant '
+            f'{args.variant}: its auxiliary loss reads the main labels directly'
+        )
+    protocol = protocol_id_v4(align, target_supervised, normalization, legacy_loso,
+                              target_label_mode=target_label_mode)
     config = make_config(args)
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -974,7 +1027,11 @@ def run(args):
             int(available_trials) if available_trials is not None else None),
         # --- schema-v4 factorial identity -----------------------------------
         'target_supervised': target_supervised,
-        'target_access': target_access_mode(align, target_supervised),
+        # What the loss sees of the available trials when they are in the
+        # training set: their classes (SUP) or nothing (the masked control).
+        'target_label_mode': target_label_mode,
+        'target_access': target_access_mode(align, target_supervised,
+                                            target_label_mode),
         'target_reference_scope': target_reference_scope(align),
         'selection_scope': selection_scope_v4(legacy_loso),
         'target_sample_weight': target_weight if target_supervised else 0.0,
@@ -1021,8 +1078,17 @@ def run(args):
             X_val_raw, y_val_np = X_outer[idx_src_val], y_outer_enc[idx_src_val]
 
         if target_supervised:
+            if target_label_mode == 'masked' and any(
+                    t.n_classes != n_classes for t in config.tasks):
+                # A remapped head (binary, coarse) would turn IGNORE_INDEX
+                # into a real class before the loss could skip it.
+                raise ValueError(
+                    '--target_label_mode masked needs every task head to use '
+                    'the original classes')
             X_train_raw = np.concatenate((X_src_tr, X_avail), axis=0)
-            y_train_np = np.concatenate((y_src_tr, y_avail_enc), axis=0)
+            y_train_np = np.concatenate(
+                (y_src_tr, _target_training_labels(y_avail_enc, target_label_mode)),
+                axis=0)
             n_target_train = len(y_avail_enc)
         else:
             X_train_raw, y_train_np = X_src_tr, y_src_tr
@@ -1065,7 +1131,8 @@ def run(args):
         # Class-balanced weights are computed from inner training labels only.
         if config.training.use_class_weights:
             for task in config.tasks:
-                task_y = remap_labels_for_tasks(y_train_np, n_classes, [task])[task.name]
+                task_y = _class_weight_labels(
+                    remap_labels_for_tasks(y_train_np, n_classes, [task])[task.name])
                 cnt = Counter(task_y)
                 total = len(task_y)
                 w = torch.tensor(
@@ -1178,6 +1245,10 @@ def run(args):
                 'n_source_train': int(n_source_train),
                 'n_source_val': int(len(y_val_np)),
                 'n_target_train': int(n_target_train),
+                # Target trials whose label reached the loss: all of them
+                # under SUP, none under the masked control.
+                'n_target_labelled': int(
+                    n_target_train if target_label_mode == 'supervised' else 0),
                 'n_target_available': int(len(y_avail_enc)),
                 'n_test': int(len(y_te_encoded)),
                 'samples_drawn_per_epoch': int(n_source_train),
@@ -1252,6 +1323,7 @@ def run(args):
         'split_level': split_level,
         'euclidean_alignment': align,
         'target_supervised': target_supervised,
+        'target_label_mode': target_label_mode,
         'target_sample_weight': target_weight if target_supervised else 0.0,
         'per_subject': all_results,
         'provenance': provenance,
@@ -1315,6 +1387,16 @@ def build_parser():
                          f'{TARGET_SAMPLE_WEIGHT}).  Fixing it makes the '
                          'supervised contrast mean the same thing across cohort '
                          'sizes.'))
+    p.add_argument('--target_label_mode', choices=TARGET_LABEL_MODES,
+                   default='supervised',
+                   help=('What the loss sees of the held-out subject\'s '
+                         'available trials under --target_supervised. '
+                         '"supervised" (default) is the SUP arm.  "masked" is '
+                         'its label control: the same trials are drawn into '
+                         'the same batches at the same share, so the network '
+                         'sees their signals and the source draws per epoch '
+                         'fall by the same amount, but their loss is masked '
+                         'and no target label reaches a gradient.'))
     p.add_argument('--normalization', choices=NORMALIZATION_MODES,
                    default='within_trial',
                    help=('Normalization mode: within_trial (default), '

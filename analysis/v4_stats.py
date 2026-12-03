@@ -47,6 +47,11 @@ CONDITION_LABEL = {
     "EASUP": "alignment + target-supervised",
     "SEL": "target-subject selection",
     "POOL": "target-inclusive scaler",
+    # Label controls: the supervised arms with the target loss masked.  They are
+    # deliberately absent from CONDITION_ORDER, so the main grid never reads
+    # them; analysis/label_control.py does.
+    "SUPMASK": "target trials in training, loss masked",
+    "EASUPMASK": "alignment + target trials in training, loss masked",
 }
 
 
@@ -172,6 +177,10 @@ def condition_of(log):
         return "SEL"
     align = bool(p.get("euclidean_alignment"))
     sup = bool(p.get("target_supervised"))
+    # Checked before the 2x2 lookup: a masked run declares target_supervised,
+    # and read as SUP it would silently replace that arm's results.
+    if sup and p.get("target_label_mode", "supervised") == "masked":
+        return "EASUPMASK" if align else "SUPMASK"
     return {(False, False): "SRC", (True, False): "EA",
             (False, True): "SUP", (True, True): "EASUP"}[(align, sup)]
 

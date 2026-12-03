@@ -323,16 +323,44 @@ def protocol_id(
 # How a condition may use the held-out subject's available (crossing) half.
 TARGET_ACCESS_MODES = ("none", "signals", "labels", "signals_and_labels")
 
+# What the loss sees of the available trials under target supervision.
+# ``supervised`` is the paper's SUP arm.  ``masked`` is its label control: the
+# same trials enter the same batches through the same sampler, so the network
+# sees their signals (BatchNorm statistics included) and the source draws per
+# epoch drop by the same share, but their loss is masked, so no target label
+# reaches a gradient.  SUP minus the masked arm is then the label gradient
+# alone, and the masked arm minus SRC is the exposure that came with it.
+TARGET_LABEL_MODES = ("supervised", "masked")
 
-def target_access_mode(euclidean_alignment: bool, target_supervised: bool) -> str:
+
+def _check_target_label_mode(target_supervised: bool,
+                             target_label_mode: str) -> None:
+    if target_label_mode not in TARGET_LABEL_MODES:
+        raise ValueError(
+            f"unknown target label mode {target_label_mode!r}; "
+            f"expected one of {TARGET_LABEL_MODES}"
+        )
+    if target_label_mode != "supervised" and not target_supervised:
+        raise ValueError(
+            f"target label mode {target_label_mode!r} describes what the loss "
+            "sees of target trials in training, so it needs target_supervised"
+        )
+
+
+def target_access_mode(euclidean_alignment: bool, target_supervised: bool,
+                       target_label_mode: str = "supervised") -> str:
     """Name what the held-out subject's available half contributes.
 
     ``signals`` is label-free: Euclidean Alignment estimates a whitener from the
-    available trials only.  ``labels`` puts those trials into the training set
-    with their labels.  The two are orthogonal, which is what makes the four
-    conditions a factorial design rather than an ordered ladder.
+    available trials only, and the masked label control passes them through
+    training without their labels.  ``labels`` puts those trials into the
+    training set with their labels.  The two are orthogonal, which is what makes
+    the four conditions a factorial design rather than an ordered ladder.
     """
 
+    _check_target_label_mode(target_supervised, target_label_mode)
+    if target_supervised and target_label_mode == "masked":
+        return "signals"
     if euclidean_alignment and target_supervised:
         return "signals_and_labels"
     if euclidean_alignment:
@@ -369,12 +397,16 @@ def protocol_id_v4(
     target_supervised: bool,
     normalization_mode: str,
     legacy_loso: bool = False,
+    target_label_mode: str = "supervised",
 ) -> str:
     """Build the v4 protocol identifier.
 
     The two factorial bits are always written out, even when both are off, so a
     v4 identifier can never be confused with a v3 one that merely omitted its
-    defaults.
+    defaults.  A non-default target label mode is appended, so the masked label
+    control can never share an identifier, or a log file name, with SUP; the
+    default adds nothing, so every identifier issued before the mode existed is
+    unchanged.
     """
 
     if normalization_mode not in NORMALIZATION_MODES:
@@ -382,13 +414,16 @@ def protocol_id_v4(
             f"unknown normalization mode {normalization_mode!r}; "
             f"expected one of {NORMALIZATION_MODES}"
         )
+    _check_target_label_mode(target_supervised, target_label_mode)
+    labels = ("" if target_label_mode == "supervised"
+              else f"-targetlabels-{target_label_mode}")
     suffix = "-selection-heldout_subject" if legacy_loso else ""
     return (
         f"{PROTOCOL_FAMILY}-v4-"
         f"align-{int(bool(euclidean_alignment))}-"
         f"targetsup-{int(bool(target_supervised))}-"
         f"normalization-{normalization_mode}"
-        f"{suffix}"
+        f"{labels}{suffix}"
     )
 
 
@@ -657,11 +692,15 @@ def validate_log(
             # re-derived with the old one, so both generations stay checkable
             # against the configuration they actually declare.
             is_v4 = "target_supervised" in protocol
+            # Logs written before the label mode existed carry no field and
+            # are supervised by construction.
+            label_mode = protocol.get("target_label_mode", "supervised")
             try:
                 if is_v4:
                     expected_protocol = protocol_id_v4(
                         aligned, bool(protocol.get("target_supervised")),
-                        normalization, legacy_loso
+                        normalization, legacy_loso,
+                        target_label_mode=label_mode,
                     )
                 else:
                     expected_protocol = protocol_id(
@@ -678,7 +717,7 @@ def validate_log(
                 if is_v4:
                     sup = bool(protocol.get("target_supervised"))
                     if protocol.get("target_access") != target_access_mode(
-                            aligned, sup):
+                            aligned, sup, label_mode):
                         errors.append(
                             "target_access disagrees with the declared "
                             "alignment and supervision flags")

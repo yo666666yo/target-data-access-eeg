@@ -147,7 +147,7 @@ experiments/   the runner, the schema gate, the data sources, the control audit
 analysis/      every statistic reported in the paper
 figures/       the figure and table generators; fig_ab/ draws Figure 1
 scripts/       the launch scripts that produced the logs in results/
-tests/         73 tests, mostly guards against ways this study has already gone wrong
+tests/         90 tests, mostly guards against ways this study has already gone wrong
 results/       137 run logs with per-trial predictions, plus the supplements
 manuscript/    LaTeX source and the compiled PDF
 docs/          the images on this page and the script that draws them
@@ -176,6 +176,8 @@ python analysis/dose_stats.py              # calibration budget
 python analysis/reference_check.py         # braindecode decoder
 python analysis/session_split.py           # chronological split
 python analysis/variance_table.py          # per-run variance
+python analysis/update_budget_check.py     # SUP gain against realized updates
+python analysis/label_control.py           # label control (masked SUP arm)
 ```
 
 Figures and tables:
@@ -202,8 +204,12 @@ python experiments/paper_runner.py --variant eegnet --weighting equal \
 
 Add `--euclidean_alignment` for the aligned arm, `--target_supervised` for the
 supervised one, `--available_trials N` to cap the calibration budget,
-`--target_split session` for the chronological split on BCI IV 2a, and
-`--variant braindecode-eegnet` for the reference decoder.
+`--target_split session` for the chronological split on BCI IV 2a,
+`--variant braindecode-eegnet` for the reference decoder, and
+`--target_supervised --target_label_mode masked` for the label control: the
+supervised arm with the target trials drawn into the same batches at the same
+share but their loss masked, so that SUP minus this arm is the label gradient
+alone and this arm minus SRC is the exposure that came with it.
 
 Every log records the exact command that produced it under
 `provenance.command_text`. The scripts that launched the sweeps are in
@@ -211,7 +217,9 @@ Every log records the exact command that produced it under
 `run_dose_ea.sh` for the calibration budget, `run_ref.sh` for the reference
 decoder and `run_sess.sh` for the chronological split. They assume a machine
 with several GPUs and expect `$PROJECT_ROOT` to be edited to wherever the
-repository sits.
+repository sits. `run_label_control.sh` runs the label control; it reads
+`PROJECT_ROOT`, `LC_GPUS` and `LC_NSLOTS` from the environment, defaults to the
+checkout it sits in, and `LC_DRY_RUN=1` prints its queue without launching.
 
 ## Checking the controls
 
@@ -240,7 +248,11 @@ had already been run:
 | `9ba6f6f2…` | the braindecode reference decoder |
 
 A fourth covers the session-split runs. Comparisons in the paper are made
-within a snapshot wherever the contrast depends on it.
+within a snapshot wherever the contrast depends on it. The label control
+changes the runner again, so its runs carry a snapshot of their own; it repeats
+SUP on BCI IV 2a and BNCI2014-002 under that snapshot, so that the masked arm is
+compared with SUP within it and the repeat shows whether the default path
+still reproduces the main grid.
 
 HEAD is the final state of the tooling and does not match every snapshot: the
 control auditor and the provenance collector were extended after the runs, so
