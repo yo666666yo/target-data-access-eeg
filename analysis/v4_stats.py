@@ -39,7 +39,7 @@ import numpy as np
 
 N_BOOT = 10000
 N_REGROUP = 2000
-CONDITION_ORDER = ["SRC", "EA", "SUP", "EASUP", "SEL", "POOL"]
+CONDITION_ORDER = ["SRC", "EA", "SUP", "EASUP", "SEL", "POOL", "EXP"]
 CONDITION_LABEL = {
     "SRC": "source-only",
     "EA": "alignment",
@@ -47,6 +47,7 @@ CONDITION_LABEL = {
     "EASUP": "alignment + target-supervised",
     "SEL": "target-subject selection",
     "POOL": "target-inclusive scaler",
+    "EXP": "target exposure, labels withheld",
 }
 
 
@@ -166,6 +167,10 @@ def condition_of(log):
     """Recover the condition from a log's protocol block."""
 
     p = log["protocol"]
+    if p.get("target_label_free_exposure"):
+        # Its alignment and supervision bits are those of SRC; reading them
+        # alone would average this arm into the source-only reference.
+        return "EXP"
     if p.get("normalization_mode") == "pooled_all_subject_scaler":
         return "POOL"
     if p.get("test_subject_used_for_model_selection"):

@@ -293,6 +293,11 @@ load beside torch 2.6.0+cu124.
   the binomial bound each noise term must satisfy
 - `results/supplement_budget_curve.txt`: the full calibration-budget curve
 - `results/reference_env.txt`: environment of the reference-decoder runs
+- `results/extended/`: four checks run after the paper, under its controls
+  and against a plan fixed before the runs: a label-free exposure arm, AdaBN
+  scoring, ShallowConvNet as a second decoder family, and repetition-matched
+  target shares. Its README gives every contrast and the deviations from the
+  plan.
 
 ## Paper
 

@@ -511,8 +511,11 @@ def _factorization_axes(logs):
             # POOL and SEL are deliberately off the factorial grid: each
             # changes a third thing, so averaging one into a cell would
             # reintroduce exactly the confound the v4 controls remove.
+            # The label-free exposure arm is off the grid for the same reason:
+            # by its flags it would otherwise land in the source-only cell.
             return (p.get("normalization_mode") == "outer_train_scaler"
-                    and not p.get("test_subject_used_for_model_selection"))
+                    and not p.get("test_subject_used_for_model_selection")
+                    and not p.get("target_label_free_exposure"))
 
         def cell_of(log):
             p = log["protocol"]

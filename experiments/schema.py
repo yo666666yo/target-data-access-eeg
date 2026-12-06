@@ -324,18 +324,23 @@ def protocol_id(
 TARGET_ACCESS_MODES = ("none", "signals", "labels", "signals_and_labels")
 
 
-def target_access_mode(euclidean_alignment: bool, target_supervised: bool) -> str:
+def target_access_mode(euclidean_alignment: bool, target_supervised: bool,
+                       target_exposure: bool = False) -> str:
     """Name what the held-out subject's available half contributes.
 
     ``signals`` is label-free: Euclidean Alignment estimates a whitener from the
-    available trials only.  ``labels`` puts those trials into the training set
-    with their labels.  The two are orthogonal, which is what makes the four
-    conditions a factorial design rather than an ordered ladder.
+    available trials only, and the label-free exposure arm draws them into the
+    training batches with their labels withheld.  ``labels`` puts those trials
+    into the training set with their labels.  Alignment and supervision are
+    orthogonal, which is what makes the four conditions a factorial design
+    rather than an ordered ladder.
     """
 
+    if target_exposure and target_supervised:
+        raise ValueError("label-free exposure excludes target supervision")
     if euclidean_alignment and target_supervised:
         return "signals_and_labels"
-    if euclidean_alignment:
+    if euclidean_alignment or target_exposure:
         return "signals"
     if target_supervised:
         return "labels"
@@ -369,13 +374,19 @@ def protocol_id_v4(
     target_supervised: bool,
     normalization_mode: str,
     legacy_loso: bool = False,
+    *,
+    target_exposure: bool = False,
 ) -> str:
     """Build the v4 protocol identifier.
 
     The two factorial bits are always written out, even when both are off, so a
     v4 identifier can never be confused with a v3 one that merely omitted its
-    defaults.
+    defaults.  The label-free exposure arm, added later, is marked by a suffix
+    that only it carries, so every identifier written before it is unchanged.
     """
+
+    if target_exposure and target_supervised:
+        raise ValueError("label-free exposure excludes target supervision")
 
     if normalization_mode not in NORMALIZATION_MODES:
         raise ValueError(
@@ -383,6 +394,8 @@ def protocol_id_v4(
             f"expected one of {NORMALIZATION_MODES}"
         )
     suffix = "-selection-heldout_subject" if legacy_loso else ""
+    if target_exposure:
+        suffix += "-targetexposure-1"
     return (
         f"{PROTOCOL_FAMILY}-v4-"
         f"align-{int(bool(euclidean_alignment))}-"
@@ -657,11 +670,13 @@ def validate_log(
             # re-derived with the old one, so both generations stay checkable
             # against the configuration they actually declare.
             is_v4 = "target_supervised" in protocol
+            # Logs written before the label-free exposure arm carry no field.
+            exposure = bool(protocol.get("target_label_free_exposure", False))
             try:
                 if is_v4:
                     expected_protocol = protocol_id_v4(
                         aligned, bool(protocol.get("target_supervised")),
-                        normalization, legacy_loso
+                        normalization, legacy_loso, target_exposure=exposure
                     )
                 else:
                     expected_protocol = protocol_id(
@@ -677,11 +692,14 @@ def validate_log(
                     )
                 if is_v4:
                     sup = bool(protocol.get("target_supervised"))
+                    # Either way the available trials enter training batches;
+                    # only the supervised arm attaches their labels.
+                    draws_target = sup or exposure
                     if protocol.get("target_access") != target_access_mode(
-                            aligned, sup):
+                            aligned, sup, exposure):
                         errors.append(
                             "target_access disagrees with the declared "
-                            "alignment and supervision flags")
+                            "alignment, supervision and exposure flags")
                     if protocol.get("target_reference_scope") != \
                             target_reference_scope(aligned):
                         errors.append(
@@ -691,20 +709,21 @@ def validate_log(
                             legacy_loso):
                         errors.append(
                             "selection_scope disagrees with the selection mode")
-                    if sup and not float(protocol.get(
+                    if draws_target and not float(protocol.get(
                             "target_sample_weight", 0.0)) > 0.0:
                         errors.append(
-                            "a target-supervised run must declare a positive "
-                            "target_sample_weight")
-                    if not sup and float(protocol.get(
+                            "a run that draws target trials must declare a "
+                            "positive target_sample_weight")
+                    if not draws_target and float(protocol.get(
                             "target_sample_weight", 0.0)) != 0.0:
                         errors.append(
-                            "a run without target supervision must declare a "
+                            "a run that draws no target trials must declare a "
                             "zero target_sample_weight")
-                    if bool(protocol.get("test_subject_used_for_training")) != sup:
+                    if bool(protocol.get(
+                            "test_subject_used_for_training")) != draws_target:
                         errors.append(
                             "test_subject_used_for_training disagrees with "
-                            "target_supervised")
+                            "the supervision and exposure flags")
                 if protocol.get("normalization_fit_scope") != expected_scope:
                     errors.append(
                         "normalization_fit_scope does not match the declared protocol"

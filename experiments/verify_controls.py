@@ -35,11 +35,14 @@ from experiments import paper_runner as pr  # noqa: E402
 from experiments.schema import target_access_mode  # noqa: E402
 
 
+# (name, alignment, target supervision, label-free exposure).  EXP sits off
+# the 2x2: it draws the available trials like SUP but withholds their labels.
 CONDITIONS = [
-    ("SRC", False, False),
-    ("EA", True, False),
-    ("SUP", False, True),
-    ("EA+SUP", True, True),
+    ("SRC", False, False, False),
+    ("EA", True, False, False),
+    ("SUP", False, True, False),
+    ("EA+SUP", True, True, False),
+    ("EXP", False, False, True),
 ]
 
 
@@ -73,7 +76,7 @@ def collect(base_args, n_folds):
     # recompute the reserved-test split independently of the runner.
     raw = pr._subject_blocks(data_source, subjects)
 
-    for name, align, supervised in CONDITIONS:
+    for name, align, supervised, exposure in CONDITIONS:
         folds = []
         it = pr._iter_evaluation_folds(
             data_source, subjects, seed, align,
@@ -87,7 +90,12 @@ def collect(base_args, n_folds):
 
             idx_src_tr, idx_src_val = pr._split_outer_train(y_outer_enc, seed)
             n_source_train = len(idx_src_tr)
-            n_target_train = len(y_avail_enc) if supervised else 0
+            # The runner's own assembly, so the audit sees the labels the
+            # condition actually trains on rather than a re-derivation.
+            X_train, y_train, n_target_train = pr._assemble_training_set(
+                X_outer[idx_src_tr], y_outer_enc[idx_src_tr], X_avail,
+                y_avail_enc, supervised, exposure)
+            y_target_rows = np.asarray(y_train[n_source_train:])
             w = pr._training_sample_weights(n_source_train, n_target_train, weight)
             realized = pr._measure_target_fraction(
                 w, n_source_train, n_target_train, seed)
@@ -127,6 +135,14 @@ def collect(base_args, n_folds):
                 "reserved_test_idx": idx_test_ref.tolist(),
                 "align": align,
                 "supervised": supervised,
+                "exposure": exposure,
+                "n_target_labels_attached": int(
+                    (y_target_rows != pr.IGNORE_LABEL).sum()),
+                "target_labels_match_available": bool(
+                    np.array_equal(y_target_rows, y_avail_enc)),
+                "target_rows_match_available": bool(
+                    np.array_equal(X_train[n_source_train:], X_avail)),
+                "n_class_weight_labels": int(len(pr._labelled(y_train))),
             }
 
             if align:
@@ -156,7 +172,7 @@ def check(observed, weight, tol=0.02):
     ref_name = CONDITIONS[0][0]
     ref = observed[ref_name]
 
-    for name, _, supervised in CONDITIONS[1:]:
+    for name, _, _, _ in CONDITIONS[1:]:
         got = observed[name]
         for a, b in zip(ref, got):
             if a["subject"] != b["subject"]:
@@ -183,19 +199,37 @@ def check(observed, weight, tol=0.02):
                 problems.append(
                     f"{name} subj {s}: reserved test trials differ from {ref_name}")
 
-    for name, align, supervised in CONDITIONS:
+    for name, align, supervised, exposure in CONDITIONS:
         for rec in observed[name]:
             s = rec["subject"]
-            expected = weight if supervised else 0.0
+            draws_target = supervised or exposure
+            expected = weight if draws_target else 0.0
             if abs(rec["realized_target_fraction"] - expected) > tol:
                 problems.append(
                     f"{name} subj {s}: realized target fraction "
                     f"{rec['realized_target_fraction']:.4f} is not within {tol} "
                     f"of the declared {expected:.4f}")
-            if not supervised and rec["n_target_train"] != 0:
+            if not draws_target and rec["n_target_train"] != 0:
                 problems.append(
                     f"{name} subj {s}: {rec['n_target_train']} target trials "
                     "entered training in a source-only condition")
+            if draws_target and not rec["target_rows_match_available"]:
+                problems.append(
+                    f"{name} subj {s}: the target trials in training are not "
+                    "exactly the available half")
+            if supervised and not rec["target_labels_match_available"]:
+                problems.append(
+                    f"{name} subj {s}: target trials train without their own "
+                    "labels")
+            if exposure and rec["n_target_labels_attached"] != 0:
+                problems.append(
+                    f"{name} subj {s}: {rec['n_target_labels_attached']} target "
+                    "labels reached training in the label-free arm")
+            if exposure and rec["n_class_weight_labels"] != rec["n_source_train"]:
+                problems.append(
+                    f"{name} subj {s}: class weights count "
+                    f"{rec['n_class_weight_labels']} labels, not the "
+                    f"{rec['n_source_train']} source ones")
             if align:
                 if not rec["ea_avail_matches_available_only_reference"]:
                     problems.append(
@@ -261,16 +295,17 @@ def main(argv=None):
     header = ("condition", "access", "src_train", "src_val", "tgt_train",
               "per_epoch", "tgt_frac", "test")
     print("%-8s %-18s %9s %8s %9s %9s %8s %6s" % header)
-    for name, align, supervised in CONDITIONS:
+    for name, align, supervised, exposure in CONDITIONS:
         r = observed[name][0]
         print("%-8s %-18s %9d %8d %9d %9d %8.4f %6d" % (
-            name, target_access_mode(align, supervised),
+            name, target_access_mode(align, supervised, exposure),
             r["n_source_train"], r["n_source_val"], r["n_target_train"],
             r["samples_per_epoch"], r["realized_target_fraction"], r["n_test"]))
     print()
     print("PASS: source partition, optimizer budget, reserved test trials and "
-          "target sampling rate are identical or as declared across all four "
-          "conditions.")
+          "target sampling rate are identical or as declared across all five "
+          "conditions, and the label-free arm trains on the supervised arm's "
+          "target trials with none of their labels.")
 
     if args.out:
         serial = {

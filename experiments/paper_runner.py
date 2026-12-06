@@ -25,6 +25,7 @@ Logs to logs/<run_id>.json with per-subject metrics and schema-v2 provenance.
 """
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -104,6 +105,12 @@ from experiments.schema import (  # noqa: E402
 # whatever the cohort size happens to imply, and the contrast is a dose-response
 # to that share rather than to target supervision.
 TARGET_SAMPLE_WEIGHT = 0.10
+
+# The loss's ignore index (nn.CrossEntropyLoss's default).  The label-free
+# exposure arm gives the held-out subject's available trials this label, so
+# they enter the training batches, and BatchNorm's batch statistics, without
+# contributing a loss term, and no code path that reads labels can see theirs.
+IGNORE_LABEL = -100
 
 
 # ─── Reproducibility ──────────────────────────────────────────────────────────
@@ -301,7 +308,8 @@ def make_config(args):
     task_list = make_task_list(args.dataset, args.variant)
     transformer_cfg = TransformerConfig(
         use_transformer=(args.variant not in ('no-transformer', 'minimal',
-                                              'eegnet', 'braindecode-eegnet')),
+                                              'eegnet', 'braindecode-eegnet',
+                                              'braindecode-shallow')),
     )
     return ExperimentConfig(
         encoder=EncoderConfig(),
@@ -334,6 +342,38 @@ def make_config(args):
 
 # ─── Model Builder ────────────────────────────────────────────────────────────
 
+def _alias_pre_1_0_moabb_names():
+    """Let braindecode 0.8 import against moabb 1.x.
+
+    braindecode 0.8 imports these pre-1.0 moabb spellings at package import
+    time from dataset helpers we never call.  Aliasing them keeps moabb itself
+    untouched; the model code is upstream's.
+    """
+
+    import moabb.datasets as _md
+    for _old, _new in (('BNCI2014001', 'BNCI2014_001'),
+                       ('BNCI2014004', 'BNCI2014_004'),
+                       ('BNCI2015001', 'BNCI2015_001')):
+        if not hasattr(_md, _old) and hasattr(_md, _new):
+            setattr(_md, _old, getattr(_md, _new))
+
+
+class BraindecodeWrapper(nn.Module):
+    """Adapt (B, 1, C, T) tensors and dict-valued heads to the library."""
+
+    def __init__(self, net):
+        super().__init__()
+        self.net = net
+
+    def forward(self, x):
+        if x.dim() == 4 and x.shape[1] == 1:
+            x = x.squeeze(1)
+        out = self.net(x)
+        while out.dim() > 2:
+            out = out.squeeze(-1)
+        return {'main': out}
+
+
 def build_experiment_model(config, args, n_chan, T_input):
     """Build the right model for the chosen variant."""
     F_T = config.encoder.F_T
@@ -364,15 +404,7 @@ def build_experiment_model(config, args, n_chan, T_input):
         # any change in the reported effects is attributable to the decoder
         # implementation.  Every hyper-parameter is passed explicitly rather
         # than inherited from the library defaults, even where the two agree.
-        import moabb.datasets as _md
-        for _old, _new in (('BNCI2014001', 'BNCI2014_001'),
-                           ('BNCI2014004', 'BNCI2014_004'),
-                           ('BNCI2015001', 'BNCI2015_001')):
-            # braindecode 0.8 imports these pre-1.0 moabb spellings at package
-            # import time from dataset helpers we never call.  Aliasing them
-            # keeps moabb itself untouched; the model code is upstream's.
-            if not hasattr(_md, _old) and hasattr(_md, _new):
-                setattr(_md, _old, getattr(_md, _new))
+        _alias_pre_1_0_moabb_names()
         from braindecode.models import EEGNetv4
 
         net = EEGNetv4(
@@ -381,22 +413,23 @@ def build_experiment_model(config, args, n_chan, T_input):
             F1=8, D=2, F2=16, kernel_length=64,
             third_kernel_size=(8, 4), drop_prob=0.25,
         )
+        return BraindecodeWrapper(net)
+    if args.variant == 'braindecode-shallow':
+        # A second decoder family rather than a second implementation of the
+        # first: ShallowFBCSPNet (Schirrmeister et al., 2017) squares and
+        # log-pools band-power features where EEGNet uses depthwise and
+        # separable convolutions.  Its architecture keeps the library defaults
+        # and it is trained under the EEGNet policy with no tuning, so it
+        # tests whether the protocol effects survive a change of decoder, not
+        # how well this decoder can do.  The log-softmax head is switched off
+        # because the loss applies its own.
+        _alias_pre_1_0_moabb_names()
+        from braindecode.models import ShallowFBCSPNet
 
-        class BraindecodeWrapper(nn.Module):
-            """Adapt (B, 1, C, T) tensors and dict-valued heads to the library."""
-
-            def __init__(self, net):
-                super().__init__()
-                self.net = net
-
-            def forward(self, x):
-                if x.dim() == 4 and x.shape[1] == 1:
-                    x = x.squeeze(1)
-                out = self.net(x)
-                while out.dim() > 2:
-                    out = out.squeeze(-1)
-                return {'main': out}
-
+        net = ShallowFBCSPNet(
+            n_chans=n_chan, n_outputs=n_main, n_times=T_input,
+            final_conv_length='auto', add_log_softmax=False,
+        )
         return BraindecodeWrapper(net)
     if args.variant == 'eegnet':
         from EEGNet_orig import EEGNet
@@ -483,6 +516,11 @@ def train_one_epoch(model, criterion, optimizer, train_loader, task_configs,
     for batch_x, batch_y in train_loader:
         batch_x = batch_x.to(device)
         batch_y_np = batch_y.numpy()
+        if (batch_y_np == IGNORE_LABEL).all():
+            # Possible only in the label-free exposure arm, and only for a
+            # batch drawn entirely from withheld trials (about 0.1**64 at the
+            # declared share): the mean loss would be 0/0.
+            continue
         task_labels = remap_labels_for_tasks(batch_y_np, n_original_classes, task_configs)
         targets = {n: torch.LongTensor(l).to(device) for n, l in task_labels.items()}
 
@@ -525,8 +563,9 @@ def train_one_epoch(model, criterion, optimizer, train_loader, task_configs,
             for n in outputs:
                 if n in targets:
                     preds = outputs[n].argmax(dim=1)
-                    per_task_correct[n] += (preds == targets[n]).sum().item()
-                    per_task_total[n] += targets[n].size(0)
+                    scored = targets[n] != IGNORE_LABEL
+                    per_task_correct[n] += (preds[scored] == targets[n][scored]).sum().item()
+                    per_task_total[n] += int(scored.sum().item())
 
     avg_loss = total_loss / max(n_batches, 1)
     task_acc = {n: per_task_correct[n] / max(per_task_total[n], 1) for n in per_task_correct}
@@ -714,6 +753,62 @@ def _measure_target_fraction(sample_weights, n_source, n_target, seed):
     return float((drawn >= n_source).mean())
 
 
+def _assemble_training_set(X_src_tr, y_src_tr, X_avail, y_avail_enc,
+                           target_supervised, target_exposure=False):
+    """Return the training trials, their labels and the target trial count.
+
+    The supervised arm appends the available half with its labels.  The
+    label-free exposure arm appends the same trials in the same place but
+    labels every one of them ``IGNORE_LABEL``, so the two arms build identical
+    training sets except for those labels; everything downstream (the
+    sampler, the batches, BatchNorm's statistics) is then shared.
+    """
+
+    if target_supervised and target_exposure:
+        raise ValueError('target supervision and label-free exposure are '
+                         'mutually exclusive')
+    if not (target_supervised or target_exposure):
+        return X_src_tr, y_src_tr, 0
+    y_target = (np.asarray(y_avail_enc) if target_supervised else
+                np.full(len(y_avail_enc), IGNORE_LABEL, dtype=np.int64))
+    X = np.concatenate((X_src_tr, X_avail), axis=0)
+    y = np.concatenate((y_src_tr, y_target), axis=0)
+    return X, y, len(y_avail_enc)
+
+
+def _labelled(y):
+    """The labels a condition may read: withheld trials carry IGNORE_LABEL."""
+
+    y = np.asarray(y)
+    return y[y != IGNORE_LABEL]
+
+
+def _adapt_batchnorm(model, X_reference, device):
+    """AdaBN (Li et al., 2018): re-estimate BatchNorm statistics, nothing else.
+
+    Every BatchNorm layer's running mean and variance are replaced by those of
+    ``X_reference``, which the runner passes as the held-out subject's
+    available half: its signals, never its labels.  One forward pass over the
+    whole set makes the estimate exact rather than a moving average; dropout
+    stays off and no weight changes.  The model is modified in place, so the
+    caller passes a copy when the original must keep scoring.
+    """
+
+    norms = [m for m in model.modules()
+             if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    if not norms:
+        raise ValueError('--adabn_eval needs a model with BatchNorm layers')
+    model.eval()
+    for m in norms:
+        m.reset_running_stats()
+        m.momentum = None
+        m.train()
+    with torch.no_grad():
+        model(X_reference.to(device))
+    model.eval()
+    return model
+
+
 def _split_outer_train(y_encoded, seed):
     """Create a stratified trial-level split pooled across outer-train subjects.
 
@@ -898,7 +993,15 @@ def run(args):
     lr_schedule = getattr(args, 'lr_schedule', 'step') or 'step'
     align = bool(getattr(args, 'euclidean_alignment', False))
     target_supervised = bool(getattr(args, 'target_supervised', False))
-    split_level = 'trial' if target_supervised else 'subject'
+    target_exposure = bool(getattr(args, 'target_label_free_exposure', False))
+    if target_exposure and target_supervised:
+        raise ValueError(
+            '--target_label_free_exposure and --target_supervised are mutually '
+            'exclusive: the exposure arm is the supervised arm with the labels '
+            'withheld')
+    uses_target_trials = target_supervised or target_exposure
+    adabn = bool(getattr(args, 'adabn_eval', False))
+    split_level = 'trial' if uses_target_trials else 'subject'
     target_split = getattr(args, 'target_split', 'random') or 'random'
     available_trials = getattr(args, 'available_trials', None)
     if available_trials is not None and int(available_trials) < 1:
@@ -908,13 +1011,19 @@ def run(args):
         raise ValueError(
             f"--target-sample-weight must lie in [0, 1), got {target_weight!r}"
         )
-    if target_supervised and target_weight <= 0.0:
+    if uses_target_trials and target_weight <= 0.0:
         raise ValueError(
-            'a target-supervised condition with zero target sampling weight '
-            'would train on source data alone; declare a positive weight'
+            'a condition that draws target trials with zero target sampling '
+            'weight would train on source data alone; declare a positive weight'
         )
-    protocol = protocol_id_v4(align, target_supervised, normalization, legacy_loso)
+    protocol = protocol_id_v4(align, target_supervised, normalization, legacy_loso,
+                              target_exposure=target_exposure)
     config = make_config(args)
+    if target_exposure and len(config.tasks) != 1:
+        raise ValueError(
+            '--target_label_free_exposure is defined for single-head variants '
+            'only: auxiliary heads remap labels, which the ignore index would '
+            'not survive')
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"[device] {device}")
@@ -974,10 +1083,21 @@ def run(args):
             int(available_trials) if available_trials is not None else None),
         # --- schema-v4 factorial identity -----------------------------------
         'target_supervised': target_supervised,
-        'target_access': target_access_mode(align, target_supervised),
+        # The exposure arm draws the available trials into training batches
+        # like the supervised arm, with their labels withheld.  Absent from
+        # logs written before the arm existed, where it was always false.
+        'target_label_free_exposure': target_exposure,
+        'target_access': target_access_mode(align, target_supervised,
+                                            target_exposure),
         'target_reference_scope': target_reference_scope(align),
         'selection_scope': selection_scope_v4(legacy_loso),
-        'target_sample_weight': target_weight if target_supervised else 0.0,
+        'target_sample_weight': target_weight if uses_target_trials else 0.0,
+        # AdaBN is an extra scoring pass on the finished run: the ordinary
+        # score above is unaffected, and the re-estimated BatchNorm statistics
+        # come from the available half's signals alone.
+        'adabn_eval': adabn,
+        'adabn_reference_scope': (
+            'heldout_subject_available_trials_only' if adabn else 'not_applicable'),
         'source_partition':
             'fixed_stratified_80_20_of_outer_pool_shared_by_all_conditions',
         'metric': metric,
@@ -1020,13 +1140,9 @@ def run(args):
         else:
             X_val_raw, y_val_np = X_outer[idx_src_val], y_outer_enc[idx_src_val]
 
-        if target_supervised:
-            X_train_raw = np.concatenate((X_src_tr, X_avail), axis=0)
-            y_train_np = np.concatenate((y_src_tr, y_avail_enc), axis=0)
-            n_target_train = len(y_avail_enc)
-        else:
-            X_train_raw, y_train_np = X_src_tr, y_src_tr
-            n_target_train = 0
+        X_train_raw, y_train_np, n_target_train = _assemble_training_set(
+            X_src_tr, y_src_tr, X_avail, y_avail_enc,
+            target_supervised, target_exposure)
 
         scaler = None
         if normalization == 'outer_train_scaler':
@@ -1062,10 +1178,13 @@ def run(args):
         )
         criterion = criterion.to(device)
 
-        # Class-balanced weights are computed from inner training labels only.
+        # Class-balanced weights are computed from inner training labels only,
+        # and only from labels the condition may read: the exposure arm's
+        # withheld trials do not count.
         if config.training.use_class_weights:
             for task in config.tasks:
-                task_y = remap_labels_for_tasks(y_train_np, n_classes, [task])[task.name]
+                task_y = remap_labels_for_tasks(
+                    _labelled(y_train_np), n_classes, [task])[task.name]
                 cnt = Counter(task_y)
                 total = len(task_y)
                 w = torch.tensor(
@@ -1158,6 +1277,29 @@ def run(args):
             float(balanced_accuracy_score(main_true, main_preds))
             if main_preds else 0.0
         )
+        adabn_record = None
+        if adabn:
+            # A second score for the same checkpoint, on a copy, so the
+            # ordinary score above is exactly what the run would report
+            # without this flag.  The reference is the available half, put
+            # through the same alignment and scaler as every other trial.
+            X_ref_np, _ = _normalize_array(X_avail, normalization, scaler)
+            adapted = _adapt_batchnorm(
+                copy.deepcopy(model), _tensorize(X_ref_np), device)
+            ad_acc, ad_preds, ad_true = evaluate(
+                adapted, test_loader, config.tasks, n_classes, device,
+                args.variant)
+            ad_main_preds = ad_preds.get('main', [])
+            ad_main_true = ad_true.get('main', [])
+            adabn_record = {
+                'main_accuracy': float(ad_acc.get('main', 0.0)),
+                'balanced_accuracy': (
+                    float(balanced_accuracy_score(ad_main_true, ad_main_preds))
+                    if ad_main_preds else 0.0),
+                'test_predictions': [int(v) for v in ad_main_preds],
+                'n_reference_trials': int(len(X_ref_np)),
+            }
+            del adapted
         all_results[str(test_subj)] = {
             'main_accuracy': float(final_acc.get('main', 0.0)),
             'balanced_accuracy': balanced_acc,
@@ -1185,17 +1327,22 @@ def run(args):
                 'epochs_run': int(len(inner_val_trace)),
                 'total_update_steps': int(steps_per_epoch * len(inner_val_trace)),
                 'declared_target_sample_weight': (
-                    float(target_weight) if target_supervised else 0.0),
+                    float(target_weight) if uses_target_trials else 0.0),
                 'realized_target_fraction': float(realized_target_fraction),
                 # Expected draws of each available trial per epoch: the
                 # quantity a fixed batch share leaves free across datasets.
                 'target_repeats_per_epoch': (
                     float(steps_per_epoch * config.training.batch_size
                           * realized_target_fraction / max(n_target_train, 1))
-                    if target_supervised else 0.0),
+                    if uses_target_trials else 0.0),
+                # Of the target trials drawn, how many carried their label.
+                'n_target_labels_used': (
+                    int(n_target_train) if target_supervised else 0),
             },
             'time_sec': float(time.time() - t0),
         }
+        if adabn_record is not None:
+            all_results[str(test_subj)]['adabn'] = adabn_record
         print(f"  subj={test_subj} final main={all_results[str(test_subj)]['main_accuracy']:.4f} "
               f"balanced={balanced_acc:.4f} ({all_results[str(test_subj)]['time_sec']:.1f}s)")
 
@@ -1252,7 +1399,9 @@ def run(args):
         'split_level': split_level,
         'euclidean_alignment': align,
         'target_supervised': target_supervised,
-        'target_sample_weight': target_weight if target_supervised else 0.0,
+        'target_label_free_exposure': target_exposure,
+        'adabn_eval': adabn,
+        'target_sample_weight': target_weight if uses_target_trials else 0.0,
         'per_subject': all_results,
         'provenance': provenance,
         'wall_sec': float(time.time() - start_time),
@@ -1272,7 +1421,8 @@ def build_parser():
     p.add_argument('--variant', type=str, default='difficulty-mtl',
                    choices=['difficulty-mtl', 'single', 'recon', 'metric',
                             'no-transformer', 'no-channel-attn', 'shared-channel-attn',
-                            'eegnet', 'braindecode-eegnet', 'minimal'])
+                            'eegnet', 'braindecode-eegnet', 'braindecode-shallow',
+                            'minimal'])
     p.add_argument('--legacy_loso', action='store_true',
                    help='Audit-only: use held-out subject as val (test-leak protocol)')
     p.add_argument('--euclidean_alignment', action='store_true',
@@ -1295,6 +1445,21 @@ def build_parser():
                          'of samples drawn per epoch and the expected target '
                          'share of a batch are held fixed, so this differs from '
                          'the source-only condition in target supervision alone.'))
+    p.add_argument('--target_label_free_exposure', action='store_true',
+                   help=('Draw the held-out subject\'s available trials into '
+                         'the training batches at the declared share, as '
+                         '--target_supervised does, but withhold their labels: '
+                         'they carry the loss\'s ignore index and the class '
+                         'weights come from source labels alone.  The arm '
+                         'matches the supervised one in batch composition, '
+                         'source draws, BatchNorm exposure and stopping rule, '
+                         'and differs from it in the labels only.'))
+    p.add_argument('--adabn_eval', action='store_true',
+                   help=('After the ordinary scoring, re-estimate the selected '
+                         'checkpoint\'s BatchNorm statistics on the signals of '
+                         'the available half (no labels) and score the reserved '
+                         'half again.  The run\'s ordinary score is unchanged; '
+                         'the extra one is logged per subject under "adabn".'))
     p.add_argument('--target_split', type=str, default='random',
                    choices=['random', 'session'],
                    help=('How the held-out subject is divided. "random" is a '
