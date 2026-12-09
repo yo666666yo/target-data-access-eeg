@@ -93,10 +93,11 @@ EA from the paper's logs)
   every time (`audit/a1` to `a5`). On every dataset EXP draws exactly SUP's
   target trials, carries none of their labels, and counts only source labels
   in its class weights.
-- The test suite ran with 86 passed and 1 skipped; that skip predates these
-  changes. Two modules the suite imports are missing from this repository,
-  `experiments/launch_formal_gate.py` and `figures/gen_fig1_factorization.py`,
-  so they were supplied from the original workspace for that run.
+- The original lab run reported 86 passing tests and one skip, using
+  earlier-pipeline files from the lab workspace. The [public test
+  suite](../../README.md#checking-a-fresh-checkout) now uses only files in
+  this repository. It independently recomputes this bundle from the public
+  logs without the original workspace or retraining.
 
 ## Deviations from the plan
 
