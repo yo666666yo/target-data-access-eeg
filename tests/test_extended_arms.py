@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -184,10 +185,8 @@ class AdaBN(unittest.TestCase):
 class ShallowDecoder(unittest.TestCase):
 
     def test_builds_and_scores_one_logit_per_class(self):
-        try:
-            import braindecode  # noqa: F401
-        except Exception as exc:  # pragma: no cover - optional dependency
-            self.skipTest("braindecode unavailable: %s" % exc)
+        if importlib.util.find_spec("braindecode") is None:
+            self.skipTest("braindecode not installed; use requirements-repro.txt")
         args = argparse.Namespace(
             variant="braindecode-shallow", dataset="BNCI2014_001",
             weighting="equal", batch_size=64, epochs=1, lr=1e-3, wd=1e-4,
