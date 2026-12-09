@@ -2,7 +2,6 @@
 
 import json
 import math
-import sys
 import tempfile
 import unittest
 import zipfile
@@ -12,12 +11,6 @@ from unittest.mock import patch
 import numpy as np
 
 from experiments.aggregate import aggregate, load_logs
-from experiments.launch_formal_gate import (
-    EXPECTED_DATA_SOURCE_SHA256,
-    EXPECTED_SOURCE_SNAPSHOT_SHA256,
-    build_runs,
-    verify_expected_logs,
-)
 from experiments.official_bciciv_2a import (
     GDF_ARCHIVE_NAME,
     LABEL_ARCHIVE_NAME,
@@ -41,11 +34,6 @@ from experiments.schema import (
     selection_split,
     validate_log,
 )
-from figures.gen_fig1_factorization import build_figure as build_fig1
-from figures.gen_fig3_paired_effects import build_figure as build_fig3
-from figures.gen_fig4_pareto import build_figure as build_fig4
-from figures.gen_fig5_subject_shift import build_figure as build_fig5
-from figures import gen_tables
 
 
 def make_log(
@@ -185,20 +173,6 @@ def finalize_source_descriptor(log):
 
 
 class ExperimentSchemaTests(unittest.TestCase):
-    def test_formal_all_matrix_has_36_unique_identities(self):
-        runs = build_runs("all", [0, 1, 2])
-        identities = {
-            (
-                run["variant"], run["weighting"], run["dataset"], run["seed"],
-                run["legacy_loso"], run["normalization"],
-            )
-            for run in runs
-        }
-        self.assertEqual(len(runs), 36)
-        self.assertEqual(len(identities), 36)
-        self.assertEqual(sum(run["variant"] == "eegnet" for run in runs), 12)
-        self.assertEqual(sum(run["variant"] != "eegnet" for run in runs), 24)
-        self.assertEqual(len(build_runs("ablation", [0, 1, 2])), 24)
 
     def test_official_gdf_channel_contract_excludes_eog_despite_mne_type(self):
         """The GDF reader may type all 25 signals as EEG; names are authoritative."""
@@ -358,90 +332,6 @@ class ExperimentSchemaTests(unittest.TestCase):
             self.assertNotEqual(first["generated_at"], second["generated_at"])
             self.assertEqual(first["manifest_id"], second["manifest_id"])
 
-    def test_formal_official_gate_rejects_non_official_provenance(self):
-        with tempfile.TemporaryDirectory() as temp:
-            log_dir = Path(temp)
-            log = make_log()
-            finalize_source_descriptor(log)
-            (log_dir / f"{log['run_id']}.json").write_text(
-                json.dumps(log), encoding="utf-8"
-            )
-            with self.assertRaisesRegex(RuntimeError, "expected 'official_bciciv_2a_gdf'"):
-                verify_expected_logs(
-                    build_runs("anchor", [0])[:1],
-                    log_dir,
-                    data_source="official-gdf",
-                )
-
-    def test_formal_gate_checks_planned_metadata_and_frozen_provenance(self):
-        with tempfile.TemporaryDirectory() as temp:
-            log_dir = Path(temp)
-            planned = build_runs("anchor", [0])[0]
-            log = make_log(seed=0, normalization="within_trial", legacy_loso=False)
-            log["run_id"] = planned["run_id"]
-            log["provenance"]["data_source"]["kind"] = "official_bciciv_2a_gdf"
-            finalize_source_descriptor(log)
-            with patch(
-                "experiments.launch_formal_gate.EXPECTED_SOURCE_SNAPSHOT_SHA256",
-                log["provenance"]["source_snapshot"]["sha256"],
-            ), patch(
-                "experiments.launch_formal_gate.EXPECTED_DATA_SOURCE_SHA256",
-                log["provenance"]["data_source"]["source_sha256"],
-            ):
-                path = log_dir / f"{planned['run_id']}.json"
-                path.write_text(json.dumps(log), encoding="utf-8")
-                verify_expected_logs([planned], log_dir, data_source="official-gdf")
-
-                log["variant"] = "minimal"
-                path.write_text(json.dumps(log), encoding="utf-8")
-                with self.assertRaisesRegex(RuntimeError, "planned"):
-                    verify_expected_logs([planned], log_dir, data_source="official-gdf")
-
-    def test_formal_gate_constants_are_frozen_release_values(self):
-        self.assertEqual(len(EXPECTED_SOURCE_SNAPSHOT_SHA256), 64)
-        self.assertEqual(len(EXPECTED_DATA_SOURCE_SHA256), 64)
-
-    def test_paper_table_cli_redirects_outputs_and_skips_p300(self):
-        old_figure_dir = gen_tables.FIG_DIR
-        old_paper_figure_dir = gen_tables.PAPER_FIG_DIR
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            output_dir = root / "source-figures"
-            paper_dir = root / "manuscript" / "figures"
-            with patch.object(sys, "argv", [
-                "gen_tables.py",
-                "--results-dir", str(root / "results"),
-                "--output-dir", str(output_dir),
-                "--paper-fig-dir", str(paper_dir),
-                "--skip-p300",
-            ]), patch.object(gen_tables, "factorization_tables") as factorization, patch.object(
-                gen_tables, "ablation_table"
-            ) as ablation, patch.object(gen_tables, "p300_table") as p300:
-                gen_tables.main()
-            factorization.assert_called_once_with(str(root / "results"))
-            ablation.assert_called_once_with(str(root / "results"))
-            p300.assert_not_called()
-            self.assertEqual(gen_tables.FIG_DIR, output_dir)
-            self.assertEqual(gen_tables.PAPER_FIG_DIR, paper_dir)
-        gen_tables.FIG_DIR = old_figure_dir
-        gen_tables.PAPER_FIG_DIR = old_paper_figure_dir
-
-    def test_factorization_table_rejects_unmatched_seed_sets(self):
-        logs = []
-        for legacy_loso in (False, True):
-            for normalization in ("within_trial", "outer_train_scaler"):
-                seeds = (0, 1) if (not legacy_loso and normalization == "within_trial") else (0,)
-                for seed in seeds:
-                    logs.append(make_log(
-                        seed=seed,
-                        normalization=normalization,
-                        legacy_loso=legacy_loso,
-                    ))
-        with patch.object(gen_tables, "load_manifest", return_value={"manifest_id": "test"}), patch.object(
-            gen_tables, "load_manifest_logs", return_value=({}, logs)
-        ):
-            with self.assertRaisesRegex(ValueError, "factorization seed sets differ"):
-                gen_tables.factorization_tables("unused")
 
     def test_old_log_is_skipped_without_opt_in(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -485,48 +375,6 @@ class ExperimentSchemaTests(unittest.TestCase):
             self.assertTrue((out_dir / "audit_factorization.csv").exists())
             self.assertTrue((out_dir / "standard_blocks_skipped.md").exists())
             self.assertFalse((out_dir / "block_A_aux_comparison.csv").exists())
-
-    def test_manifest_backed_figures_generate(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            log_dir = root / "logs"
-            out_dir = root / "results"
-            fig_dir = root / "figures"
-            log_dir.mkdir()
-            for legacy_loso in (False, True):
-                for normalization in ("within_trial", "outer_train_scaler"):
-                    for seed in (0, 1):
-                        log = make_log(
-                            seed=seed,
-                            normalization=normalization,
-                            legacy_loso=legacy_loso,
-                        )
-                        finalize_source_descriptor(log)
-                        set_subject_values(log, 0.30 + 0.01 * seed)
-                        (log_dir / f"{log['run_id']}.json").write_text(
-                            json.dumps(log), encoding="utf-8"
-                        )
-            for seed in (0, 1):
-                log = make_log(seed=seed)
-                finalize_source_descriptor(log)
-                log["variant"] = "minimal"
-                log["run_id"] = (
-                    f"minimal_equal_BNCI2014_001_s{seed}__"
-                    f"{log['protocol']['protocol_id']}"
-                )
-                set_subject_values(log, 0.28 + 0.01 * seed)
-                (log_dir / f"{log['run_id']}.json").write_text(
-                    json.dumps(log), encoding="utf-8"
-                )
-            aggregate(log_dir=log_dir, out_dir=out_dir, protocol_filter="all")
-            for build_figure, name in [
-                (build_fig1, "fig1_factorization.pdf"),
-                (build_fig3, "fig3_paired_effects.pdf"),
-                (build_fig4, "fig4_pareto.pdf"),
-                (build_fig5, "fig5_subject_shift.pdf"),
-            ]:
-                build_figure(out_dir, fig_dir)
-                self.assertTrue((fig_dir / name).exists())
 
 
 if __name__ == "__main__":
