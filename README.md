@@ -147,13 +147,46 @@ experiments/   the runner, the schema gate, the data sources, the control audit
 analysis/      every statistic reported in the paper
 figures/       the figure and table generators; fig_ab/ draws Figure 1
 scripts/       the launch scripts that produced the logs in results/
-tests/         73 tests, mostly guards against ways this study has already gone wrong
+tests/         schema, training controls, and public-log reproduction checks
 results/       137 run logs with per-trial predictions, plus the supplements
 manuscript/    LaTeX source and the compiled PDF
 docs/          the images on this page and the script that draws them
 EEGNets/, configs/, train_multidecoder.py
                model and training code the runner imports
 ```
+
+## Checking a fresh checkout
+
+Use Python 3.12 in a virtual environment. On Linux with a CPU-only PyTorch
+build:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements-repro.txt
+python -m pytest -q -rs
+```
+
+On macOS use `python -m pip install torch==2.6.0` in place of the CPU index
+command. On Windows use `.venv\Scripts\python.exe` as the Python executable
+instead of activating the environment. No GPU, private lab files, or EEG
+downloads are needed for the public-log reproduction checks. The suite
+rebuilds Table 2 and the figures and compares the recomputed extended
+statistics with the committed bundle. It uses a temporary copy for generated
+paper artifacts to keep the checkout unchanged.
+
+The optional real-data smoke test needs both original BCI IV 2a archives
+[BCICIV_2a_gdf.zip](https://www.bbci.de/competition/download/competition_iv/BCICIV_2a_gdf.zip)
+and [true_labels.zip](https://www.bbci.de/competition/iv/results/ds2a/true_labels.zip)
+under `.cache/bciciv_2a/`, still zipped. That test is skipped when either
+archive is missing.
+
+The public tests exercise the released schema-v4 paper pipeline. Earlier
+schema-v2/v3 launch and rendering scripts mentioned in historical tests or
+provenance records were not published; the current tools do not recreate the
+earlier pipeline or its source hashes. The legacy schema and aggregation
+checks that use published code still run.
 
 ## Reproducing the paper
 
@@ -163,7 +196,11 @@ that did not fit in the paper:
 
 ```bash
 python analysis/build_paper_evidence.py
+python analysis/extended_stats.py --out /tmp/eeg-extended-stats.json
 ```
+
+Use any writable output path for the extended bundle. Last-digit differences
+in floating-point statistics are possible across environments.
 
 Individual analyses:
 
@@ -212,6 +249,23 @@ Every log records the exact command that produced it under
 decoder and `run_sess.sh` for the chronological split. They assume a machine
 with several GPUs and expect `$PROJECT_ROOT` to be edited to wherever the
 repository sits.
+
+For the extended runs, see [the fixed analysis plan](results/extended/PLAN.md).
+To generate a queue and pass your own
+Python and data paths to the Linux GPU dispatcher:
+
+```bash
+python scripts/extended_jobs.py e4 > /tmp/eeg-q-e4.txt
+PY="$PWD/.venv/bin/python" DATA="$PWD/mne_data" \
+  bash scripts/run_queue.sh /tmp/eeg-q-e4.txt "0" 1
+```
+
+Change `e4` to `e1` or `e3` for the other queues (E2 is scored during E1).
+This launches training, not log-only reproduction. The dispatcher consumes
+the queue file and uses the run output locations specified in it; use a
+separate checkout for training so published logs remain untouched. Exact
+retraining across GPU builds is not guaranteed; the released logs and their
+recorded commands are the evidence for the published statistics.
 
 ## Checking the controls
 
