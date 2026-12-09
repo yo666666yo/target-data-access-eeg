@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Protocol-factorization accuracy on BNCI2014\_001 for EEGNet-8,2 (3,484 parameters). Rows define the four cells of the $2{\times}2$ design over $\{$held-out-subject model selection (B1)$\} \times \{$cross-subject pooled \texttt{StandardScaler} (B2)$\}$. Accuracy is cross-subject LOSO mean over 9 held-out subjects, averaged over 3 random seeds. Bold rows mark the two anchor protocols.}
+\label{tab:factorization}
+\begin{tabular}{lccc}
+\toprule
+Protocol & Mean acc. & Std (seeds) & $n$ seeds \\
+\midrule
+Corrected protocol & \textbf{0.4270} & \textbf{0.0051} & 3 \\
+\phantom{0}+ legacy normalization (B2) & 0.4511 & 0.0068 & 3 \\
+\phantom{0}+ legacy model selection (B1) & 0.4605 & 0.0089 & 3 \\
+Legacy protocol (B1 + B2) & \textbf{0.4792} & \textbf{0.0016} & 3 \\
+\bottomrule
+\end{tabular}
+\end{table}

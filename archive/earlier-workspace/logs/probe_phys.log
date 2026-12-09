@@ -1,0 +1,38 @@
+rungs found: ['ALIGN', 'CLEAN', 'POOL', 'SEL', 'SPLIT']
+
+==============================================================================
+DATASET DIR: results/ladder_v3_physionet
+==============================================================================
+
+[CLEAN] eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-inner_train_trials-normalization-outer_train_scaler
+  legacy_loso=False norm=outer_train_scaler split_level=subject align=False
+  fold(subj=1): outer=9358 crossing=45 reserved_test=45
+  TRAIN n=7486  (source=7486, target=0 -> target frac 0.0000)
+  VAL   n=1872  (target trials in val = 0)
+
+[POOL] eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-inner_train_trials-normalization-pooled_all_subject_scaler
+  legacy_loso=False norm=pooled_all_subject_scaler split_level=subject align=False
+  fold(subj=1): outer=9358 crossing=45 reserved_test=45
+  TRAIN n=7486  (source=7486, target=0 -> target frac 0.0000)
+  VAL   n=1872  (target trials in val = 0)
+
+[ALIGN] eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-inner_train_trials-normalization-outer_train_scaler-align-euclidean
+  legacy_loso=False norm=outer_train_scaler split_level=subject align=True
+  fold(subj=1): outer=9358 crossing=45 reserved_test=45
+  TRAIN n=7486  (source=7486, target=0 -> target frac 0.0000)
+  VAL   n=1872  (target trials in val = 0)
+  EA: reference fitted on ALL 90 trials (crossing 45 + reserved test 45); relative difference vs crossing-only reference = 0.0229
+
+[SEL] eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-heldout_subject-normalization-outer_train_scaler
+  legacy_loso=True norm=outer_train_scaler split_level=subject align=False
+  fold(subj=1): outer=9358 crossing=45 reserved_test=45
+  TRAIN n=9358  (source=9358, target=0 -> target frac 0.0000)
+  VAL   n=45  (target trials in val = 45)
+
+[SPLIT] eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-inner_train_trials-normalization-outer_train_scaler-split-trial
+  legacy_loso=False norm=outer_train_scaler split_level=trial align=False
+  fold(subj=1): outer=9358 crossing=45 reserved_test=45
+  TRAIN n=7522  (source=7482, target=40 -> target frac 0.0053)
+  VAL   n=1881  (target trials in val = 5)
+
+written: results/ladder_v3_physionet/_control_probe.json

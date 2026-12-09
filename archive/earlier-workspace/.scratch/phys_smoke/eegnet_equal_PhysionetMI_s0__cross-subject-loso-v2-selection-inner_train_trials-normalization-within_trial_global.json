@@ -1,0 +1,428 @@
+{
+  "schema_version": 2,
+  "runner_version": "2.1.0",
+  "status": "completed",
+  "run_id": "eegnet_equal_PhysionetMI_s0__cross-subject-loso-v2-selection-inner_train_trials-normalization-within_trial_global",
+  "variant": "eegnet",
+  "weighting": "equal",
+  "dataset": "PhysionetMI",
+  "seed": 0,
+  "epochs": 3,
+  "batch_size": 64,
+  "lr": 0.001,
+  "wd": 0.0001,
+  "max_subjects": 3,
+  "subjects": [
+    1,
+    2,
+    3
+  ],
+  "protocol": {
+    "protocol_id": "cross-subject-loso-v2-selection-inner_train_trials-normalization-within_trial_global",
+    "protocol_family": "cross-subject-loso",
+    "schema_version": 2,
+    "selection_mode": "inner_train_trials",
+    "selection_split": "stratified_80_20_outer_train_pooled_trials",
+    "normalization_mode": "within_trial_global",
+    "normalization_fit_scope": "per_trial_channel_time_axes",
+    "test_subject_used_for_model_selection": false,
+    "test_subject_used_for_normalization": false,
+    "split_level": "subject",
+    "evaluation_unit": "heldout_subject",
+    "test_subject_used_for_training": false,
+    "euclidean_alignment": false,
+    "test_subject_signals_used_for_alignment": false,
+    "metric": "accuracy"
+  },
+  "metric": "accuracy",
+  "mean_accuracy": 0.25925925925925924,
+  "std_accuracy": 0.005237828008789249,
+  "mean_metric": 0.25925925925925924,
+  "std_metric": 0.005237828008789249,
+  "task_definition": {
+    "dataset": "PhysionetMI",
+    "n_original_classes": null,
+    "tasks": [
+      {
+        "name": "main",
+        "n_classes": 4,
+        "loss_weight": 1.0,
+        "mapping": "identity"
+      }
+    ],
+    "definition_version": "label-map-v1"
+  },
+  "config": {
+    "task_names": [
+      "main"
+    ],
+    "task_n_classes": [
+      4
+    ],
+    "task_loss_weights": [
+      1.0
+    ],
+    "lr_schedule": "step",
+    "early_stopping_patience": 10,
+    "lr_step_size": 15,
+    "lr_gamma": 0.5,
+    "class_weights": true
+  },
+  "legacy_loso": false,
+  "legacy_norm": false,
+  "normalization": "within_trial_global",
+  "split_level": "subject",
+  "per_subject": {
+    "1": {
+      "main_accuracy": 0.25555555555555554,
+      "balanced_accuracy": 0.25,
+      "task_accuracy": {
+        "main": 0.25555555555555554
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          24,
+          0
+        ],
+        [
+          0,
+          0,
+          21,
+          0
+        ],
+        [
+          0,
+          0,
+          23,
+          0
+        ],
+        [
+          0,
+          0,
+          22,
+          0
+        ]
+      ],
+      "n_params": 3068,
+      "selected_epoch": 1,
+      "best_inner_val_accuracy": 0.25,
+      "inner_val_trace": [
+        {
+          "epoch": 1,
+          "train_loss": 1.4002153873443604,
+          "main_accuracy": 0.25
+        },
+        {
+          "epoch": 2,
+          "train_loss": 1.3973787625630696,
+          "main_accuracy": 0.25
+        },
+        {
+          "epoch": 3,
+          "train_loss": 1.368066946665446,
+          "main_accuracy": 0.25
+        }
+      ],
+      "validation_source": "inner_train_trials",
+      "time_sec": 2.1237165927886963
+    },
+    "2": {
+      "main_accuracy": 0.26666666666666666,
+      "balanced_accuracy": 0.25045289855072467,
+      "task_accuracy": {
+        "main": 0.26666666666666666
+      },
+      "confusion_matrix": [
+        [
+          0,
+          19,
+          2,
+          0
+        ],
+        [
+          0,
+          23,
+          1,
+          0
+        ],
+        [
+          0,
+          22,
+          1,
+          0
+        ],
+        [
+          0,
+          21,
+          1,
+          0
+        ]
+      ],
+      "n_params": 3068,
+      "selected_epoch": 1,
+      "best_inner_val_accuracy": 0.25,
+      "inner_val_trace": [
+        {
+          "epoch": 1,
+          "train_loss": 1.3954084316889446,
+          "main_accuracy": 0.25
+        },
+        {
+          "epoch": 2,
+          "train_loss": 1.391113042831421,
+          "main_accuracy": 0.2222222222222222
+        },
+        {
+          "epoch": 3,
+          "train_loss": 1.3883521159489949,
+          "main_accuracy": 0.25
+        }
+      ],
+      "validation_source": "inner_train_trials",
+      "time_sec": 0.25502777099609375
+    },
+    "3": {
+      "main_accuracy": 0.25555555555555554,
+      "balanced_accuracy": 0.25946969696969696,
+      "task_accuracy": {
+        "main": 0.25555555555555554
+      },
+      "confusion_matrix": [
+        [
+          2,
+          0,
+          0,
+          22
+        ],
+        [
+          3,
+          0,
+          0,
+          18
+        ],
+        [
+          2,
+          0,
+          0,
+          21
+        ],
+        [
+          1,
+          0,
+          0,
+          21
+        ]
+      ],
+      "n_params": 3068,
+      "selected_epoch": 3,
+      "best_inner_val_accuracy": 0.2777777777777778,
+      "inner_val_trace": [
+        {
+          "epoch": 1,
+          "train_loss": 1.407053033510844,
+          "main_accuracy": 0.25
+        },
+        {
+          "epoch": 2,
+          "train_loss": 1.3899494806925456,
+          "main_accuracy": 0.25
+        },
+        {
+          "epoch": 3,
+          "train_loss": 1.3575973113377888,
+          "main_accuracy": 0.2777777777777778
+        }
+      ],
+      "validation_source": "inner_train_trials",
+      "time_sec": 0.24373793601989746
+    }
+  },
+  "provenance": {
+    "command": [
+      "/home/USER/eeg-eval/.venv/bin/python",
+      "/home/USER/eeg-eval/experiments/paper_runner.py",
+      "--variant",
+      "eegnet",
+      "--weighting",
+      "equal",
+      "--dataset",
+      "PhysionetMI",
+      "--data-source",
+      "moabb",
+      "--normalization",
+      "within_trial_global",
+      "--split_level",
+      "subject",
+      "--seed",
+      "0",
+      "--epochs",
+      "3",
+      "--max_subjects",
+      "3",
+      "--log_dir",
+      ".scratch/phys_smoke",
+      "--overwrite"
+    ],
+    "command_text": "/home/USER/eeg-eval/.venv/bin/python /home/USER/eeg-eval/experiments/paper_runner.py --variant eegnet --weighting equal --dataset PhysionetMI --data-source moabb --normalization within_trial_global --split_level subject --seed 0 --epochs 3 --max_subjects 3 --log_dir .scratch/phys_smoke --overwrite",
+    "cwd": "/home/USER/eeg-eval",
+    "root": "/home/USER/eeg-eval",
+    "python_executable": "/home/USER/eeg-eval/.venv/bin/python",
+    "packages": {
+      "python": "3.10.12",
+      "numpy": "2.2.6",
+      "scikit_learn": "1.7.2",
+      "moabb": "1.5.0",
+      "torch": "2.6.0+cu124"
+    },
+    "source_snapshot": {
+      "sha256": "be29ee993ab81293707eca9aa86f1366dd9754b5b466ad730fe562841372247a",
+      "files": [
+        {
+          "path": "EEGNets/EEG-TCNet.py",
+          "sha256": "02505f3f92554a0175f00fc64d41d966ca58bca9df60c6d495790a134878ab3b"
+        },
+        {
+          "path": "EEGNets/EEGNet_deep.py",
+          "sha256": "1c9af779b4681e7e7960fde22409b499eb7a42449ec349180d2bcab7138eb12e"
+        },
+        {
+          "path": "EEGNets/EEGNet_new.py",
+          "sha256": "ac2428921f523d83464480c21fe38ddf40e2eb14138d9b15328aa0e0eca20631"
+        },
+        {
+          "path": "EEGNets/EEGNet_orig.py",
+          "sha256": "9e1404d0e45508ce9557d435d909fd4e7236cd345803563953e70557896d7c77"
+        },
+        {
+          "path": "EEGNets/EEGNet_residual.py",
+          "sha256": "6e3f8dcd8ca71f38178d1e3f77c62e19f2fa6cfa4a445c3605f00da6acf892ce"
+        },
+        {
+          "path": "EEGNets/MultiDecoderEEG.py",
+          "sha256": "faeb57e37f8b46aba64842934851475e38b30a0285473a80e03612bde2ba249d"
+        },
+        {
+          "path": "EEGNets/MultiDecoder_imply.py",
+          "sha256": "eb98229889556039e5f374789c64812fc1347024aab77c7bd0ca691ffc9ae11b"
+        },
+        {
+          "path": "EEGNets/ViT_EEG.py",
+          "sha256": "cf3123d97cde95935a9b2a25a8bb56520a9cc83cca3caf4cae95f40a57a36d15"
+        },
+        {
+          "path": "MultiDecoderEEG.py",
+          "sha256": "faeb57e37f8b46aba64842934851475e38b30a0285473a80e03612bde2ba249d"
+        },
+        {
+          "path": "MultiDecoder_imply.py",
+          "sha256": "eb98229889556039e5f374789c64812fc1347024aab77c7bd0ca691ffc9ae11b"
+        },
+        {
+          "path": "configs/multidecoder_config.py",
+          "sha256": "a61d505612f98df289c2259936fe749daea247b7c869ce2aa394c7cd17b93628"
+        },
+        {
+          "path": "experiments/__init__.py",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "experiments/aggregate.py",
+          "sha256": "df574c08fc85f7163b168f20beda9f04302012f87b3c369f71f39fd2d3a61dbe"
+        },
+        {
+          "path": "experiments/audit_collapse.py",
+          "sha256": "b17cba3b5e80c7e2f4f77d948011180a18f1ee3caebcbb0f75134bd64fa9abbb"
+        },
+        {
+          "path": "experiments/aux_baselines.py",
+          "sha256": "446bbceb2ad0c1967d4a41b518b847fd48d7f5055f0057b215b13ed06f173d16"
+        },
+        {
+          "path": "experiments/intrinsic_dim.py",
+          "sha256": "f40880507d23ec166f72eba69e1dca5197c45d88f034787cc894a961d14655d0"
+        },
+        {
+          "path": "experiments/launch_ad.py",
+          "sha256": "9732d34c926db07dc60ce794f2d9016d0f4155200cd94f7f650c17aa00d32c3b"
+        },
+        {
+          "path": "experiments/launch_formal_gate.py",
+          "sha256": "90a10a1bbaa3225fa235f2b6d11475ed3909a3fbcd0cfa07b6034a901c285be1"
+        },
+        {
+          "path": "experiments/launch_gate.py",
+          "sha256": "4400940000a1c9878c76d450da248ed3664f4a82ad69cd61030a01001f1e400d"
+        },
+        {
+          "path": "experiments/launch_round4.py",
+          "sha256": "57fdc4389f21948a6254b4fbebfb43facc15562df67fd84ba876952d4f4f655d"
+        },
+        {
+          "path": "experiments/launch_stage2.py",
+          "sha256": "e5fe42051f3f24e604190c206d7ec7c6b8c8dc4074f85be410b27cc8564f1912"
+        },
+        {
+          "path": "experiments/mtl_weighting.py",
+          "sha256": "1b0caf8e7d9a19b28c4b5c357144696ff71883f811b671a3feeb4a31ba622785"
+        },
+        {
+          "path": "experiments/official_bciciv_2a.py",
+          "sha256": "4c154e219c8b3def36d701c9e2e49254e626a9174743f367a3536cf0297e6bff"
+        },
+        {
+          "path": "experiments/paper_runner.py",
+          "sha256": "65942a809bbcc06cf1034f211a3eb2c529bc84703332f3ab986a70c68348a2b5"
+        },
+        {
+          "path": "experiments/prefetch_data.py",
+          "sha256": "9a25b4a0fb0120eced175064336f25a5b83ba0da0e04760ee01ff4303497ea8b"
+        },
+        {
+          "path": "experiments/run_all.py",
+          "sha256": "91dcb2cd297988dda8e1535dd39d7a1dc2e6b01ae495c348805545eda62d1ef6"
+        },
+        {
+          "path": "experiments/schema.py",
+          "sha256": "2c9efa6cbc0fb079f263b44482eb9e7cb0e89837e66057d73d01a93e8780c255"
+        },
+        {
+          "path": "multidecoder_config.py",
+          "sha256": "a61d505612f98df289c2259936fe749daea247b7c869ce2aa394c7cd17b93628"
+        },
+        {
+          "path": "train_multidecoder.py",
+          "sha256": "0dacbd0cc5076e4f3609089b284ccd20a9b5f51d1fc843cff2d648fb6a37a036"
+        }
+      ]
+    },
+    "git_sha": null,
+    "git_dirty": false,
+    "git_diff_sha256": "e342d9c8d7bf764401136489255b70d18ebd5e69bd2bc04b0f34beb9501cc596",
+    "untracked_files": [],
+    "untracked_file_sha256": {},
+    "data_source": {
+      "kind": "moabb",
+      "dataset_id": "PhysionetMI",
+      "source_urls": [
+        "https://moabb.neurotechx.com/docs/generated/moabb.datasets.BNCI2014_001.html"
+      ],
+      "dataset_code": "PhysionetMotorImagery",
+      "dataset_doi": "10.1109/TBME.2004.827072",
+      "paradigm": "MotorImagery",
+      "filters_hz": [
+        [
+          8,
+          32
+        ]
+      ],
+      "interval": [
+        0,
+        3
+      ],
+      "source_sha256": "4152cbe3eac673c8aef811a609e0bf36028d90813e2005e3b1b52f0c6b3965a3"
+    }
+  },
+  "wall_sec": 5.211431264877319
+}

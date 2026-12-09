@@ -1,0 +1,57 @@
+% =============================================================================
+% latex_includes.tex — master include snippets for all auto-generated figures and tables
+% Copy the relevant block into the appropriate section of main.tex.
+% =============================================================================
+
+% ─── Fig 1 (Hero) — 2x2 protocol factorization ──────────────────────────────
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.75\columnwidth]{figures/fig1_factorization.pdf}
+    \caption{\textbf{Protocol factorization on BNCI2014\_001 (EEGNet-8,2, 9 subjects $\times$ 3 seeds).} Each bar is the cross-subject LOSO accuracy under one of the four $\{$B1 test-leak$\} \times \{$B2 legacy normalization$\}$ cells of the design; black dots are the 9 paired held-out-subject means; error bars are seed standard deviations. The two arrows label the marginal main effects of B1 (paired subject-wise $+0.031$, one-sample $t = 6.63$, $p = 0.0002$, $n = 9$) and B2 ($+0.021$, $p = 0.062$, marginal). Once both bugs are removed, the corrected EEGNet number is $0.427 \pm 0.005$; reinstating both reproduces our original pipeline's inflated $0.479 \pm 0.002$.}
+    \label{fig:hero}
+\end{figure}
+
+% ─── Fig 2 — MANUAL protocol schematic (draw with TikZ or illustrator) ──────
+% Placeholder:
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=0.95\columnwidth]{figures/fig2_schematic.pdf}
+%     \caption{Legacy vs. corrected LOSO data flow.}
+%     \label{fig:protocol}
+% \end{figure}
+
+% ─── Fig 3 — per-subject main-effect distributions ──────────────────────────
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.6\columnwidth]{figures/fig3_paired_effects.pdf}
+    \caption{\textbf{Per-subject main effects of B1 and B2 and their interaction (9 subjects).} Each point is one held-out subject; the horizontal tick is the sample mean. All 9 subjects show a positive B1 main effect; B2 is heterogeneous and crosses zero on three subjects (5, 6, 8); the interaction is centered on zero. Values quoted to three decimal places next to each mean.}
+    \label{fig:paired}
+\end{figure}
+
+% ─── Fig 4 — Pareto (accuracy vs. parameter count) ──────────────────────────
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.85\columnwidth]{figures/fig4_pareto.pdf}
+    \caption{\textbf{Accuracy vs. parameter count on BNCI2014\_001 LOSO under the corrected protocol (7 variants, 3 seeds, error bars show seed std).} Stock EEGNet-8,2 (3{,}484 parameters, blue circle) is best or tied-best within this seven-model family, despite 50--75$\times$ fewer parameters than the \textsc{MultiDecoderHybrid} variants. The horizontal dashed line marks our legacy-protocol EEGNet number (0.479); all corrected-protocol numbers sit below it.}
+    \label{fig:pareto}
+\end{figure}
+
+% ─── Fig 5 — two-panel subject-shift diagnostic ─────────────────────────────
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/fig5_subject_shift.pdf}
+    \caption{\textbf{Per-subject distribution shift dominates the architectural signal.} \textbf{(a)} Inner-val accuracy (on held-out inner-val trials drawn from training subjects) and final held-out-test accuracy for EEGNet seed 0, training once with subject 2 held out and once with subject 8 held out. The inner-val accuracy curve reaches $\approx 0.60$ in both cases (matching commonly reported ``MOABB SOTA'' for EEGNet), but the held-out-test accuracy drops to 0.29 for subject 2 and rises to 0.65 for subject 8. \textbf{(b)} Per-subject mean accuracy for EEGNet vs. the minimal hybrid across all 9 held-out subjects (3 seeds averaged, Pearson correlation shown). The per-subject ranking is near-identical across architectures; per-subject difficulty, not architecture, explains most of the residual variance.}
+    \label{fig:subject_shift}
+\end{figure*}
+
+% ─── Table 1 — 2x2 numeric ──────────────────────────────────────────────────
+\input{figures/TABLE_1_factorization.tex}
+
+% ─── Table 2 — paired subject-wise stats ────────────────────────────────────
+\input{figures/TABLE_2_paired_stats.tex}
+
+% ─── Table 3 — 7-variant ablation ───────────────────────────────────────────
+\input{figures/TABLE_3_ablation.tex}
+
+% ─── Table 4 — P300 balanced accuracy ───────────────────────────────────────
+\input{figures/TABLE_4_p300_balanced.tex}

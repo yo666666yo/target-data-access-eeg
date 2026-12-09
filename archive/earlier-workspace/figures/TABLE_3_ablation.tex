@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Seven-variant ablation on BNCI2014\_001 LOSO under the corrected protocol (80/20 inner train-subject split for early stopping; within-trial channel z-score normalization; 3 seeds). The 3{,}484-parameter stock EEGNet matches or outperforms every variant of our 168{,}000--265{,}000-parameter \textsc{MultiDecoderHybrid} family by 1.5--3.5 percentage points. Within the hybrid family the differences fall within $\pm 1\sigma$, so we do not claim head-to-head architectural comparisons inside the family.}
+\label{tab:ablation}
+\begin{tabular}{lccc}
+\toprule
+Variant & Params & Mean acc. & Std (seeds) \\
+\midrule
+\textbf{EEGNet-8,2 (stock)} & \textbf{3,484} & \textbf{0.4270} & \textbf{0.0051} \\
+Hybrid + recon aux. & 264,138 & 0.4108 & 0.0081 \\
+Hybrid $-$ transformer & 169,911 & 0.4007 & 0.0032 \\
+Hybrid $-$ TF $-$ SE (minimal) & 167,863 & 0.3947 & 0.0085 \\
+Hybrid main-head only & 237,111 & 0.3926 & 0.0097 \\
+Hybrid + difficulty-MTL + Kendall & 247,865 & 0.3924 & 0.0099 \\
+Hybrid $-$ SE attention & 235,063 & 0.3918 & 0.0038 \\
+\bottomrule
+\end{tabular}
+\end{table}
